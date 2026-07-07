@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# occ - Use Claude Code with your OpenCode Go subscription
+#
+#   occ [model] [-- claude-args...]
+#   occ service [start|stop|restart|status|enable|disable]
+#   occ key [apikey]     (show or set API key)
+#   occ status            (health check)
+#
+# Models: minimax-m3 minimax-m2.7 minimax-m2.5
+#          qwen3.7-max qwen3.7-plus qwen3.6-plus qwen3.5-plus
+
+VALID_MODELS="minimax-m3 minimax-m2.7 minimax-m2.5 qwen3.7-max qwen3.7-plus qwen3.6-plus qwen3.5-plus"
+DEFAULT_MODEL="minimax-m3"
+PROXY_PORT=8090
+CONFIG_DIR="$HOME/.local/share/occ"
+KEY_FILE="$CONFIG_DIR/apikey"
+SERVICE="occ-proxy"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROXY_PY="$SCRIPT_DIR/proxy.py"
+
+mkdir -p "$CONFIG_DIR"
+
+case "${1:-}" in
+service)
+    shift
+    systemctl --user "$@" "$SERVICE"
+    exit $?
+    ;;
+key)
+    if [[ -n "${2:-}" ]]; then
+        echo "$2" > "$KEY_FILE"
+        chmod 600 "$KEY_FILE"
+        echo "Key saved. Restarting proxy..."
+        systemctl --user restart "$SERVICE" 2>/dev/null || true
+        echo "Done."
+    elif [[ -f "$KEY_FILE" ]]; then
+        cat "$KEY_FILE"
+    else
+        echo "No key set. Run: occ key sk-..."
+    fi
+    exit 0
+    ;;
+status)
+    echo "    proxy: $(ss -tlnp 2>/dev/null | grep -q ":$PROXY_PORT " && echo 'running :8090' || echo 'NOT RUNNING')"
+    echo "       key: $([[ -f $KEY_FILE ]] && echo 'present' || echo 'MISSING')"
+    echo "   service: $(systemctl --user is-active "$SERVICE" 2>/dev/null || echo 'inactive')"
+    echo "    models: $(echo "$VALID_MODELS" | sed 's/ /, /g')"
+    exit 0
+    ;;
+esac
+
+# Determine model
+MODEL="$DEFAULT_MODEL"
+if [[ $# -gt 0 ]] && echo " $VALID_MODELS " | grep -q " $1 "; then
+    MODEL="$1"
+    shift
+fi
+
+# Load API key
+if [[ -z "$OPENCODE_GO_KEY" ]] && [[ -f "$KEY_FILE" ]]; then
+    OPENCODE_GO_KEY=$(cat "$KEY_FILE")
+fi
+if [[ -z "$OPENCODE_GO_KEY" ]]; then
+    echo "No API key. Run:  occ key sk-YOUR-OPENCODE-GO-KEY" >&2
+    exit 1
+fi
+
+# Ensure proxy is running
+if ! ss -tlnp 2>/dev/null | grep -q ":$PROXY_PORT "; then
+    if systemctl --user is-active --quiet "$SERVICE" 2>/dev/null; then
+        systemctl --user restart "$SERVICE"
+    elif systemctl --user is-enabled --quiet "$SERVICE" 2>/dev/null; then
+        systemctl --user start "$SERVICE"
+    else
+        python3 "$PROXY_PY" "$OPENCODE_GO_KEY" &
+        echo $! > "$CONFIG_DIR/proxy.pid"
+    fi
+    sleep 1
+fi
+
+export ANTHROPIC_BASE_URL="http://localhost:$PROXY_PORT"
+export ANTHROPIC_AUTH_TOKEN="$OPENCODE_GO_KEY"
+export ANTHROPIC_MODEL="$MODEL"
+export ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL"
+export ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODEL"
+
+exec claude "$@"

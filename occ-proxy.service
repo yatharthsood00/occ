@@ -1,0 +1,14 @@
+[Unit]
+Description=occ proxy - OpenCode Go to Claude Code bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/share/occ/proxy.py %h/.local/share/occ/apikey
+ExecStartPre=/usr/bin/env sh -c 'test -f %h/.local/share/occ/apikey || { echo "No API key at %h/.local/share/occ/apikey. Run: occ key sk-..."; exit 1; }'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
