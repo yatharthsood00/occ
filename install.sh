@@ -12,11 +12,8 @@ SERVICE_DIR="$HOME/.config/systemd/user"
 
 mkdir -p "$INSTALL_BIN" "$INSTALL_DATA" "$SERVICE_DIR"
 
-# Copy proxy
-cp "$SCRIPT_DIR/proxy.py" "$INSTALL_DATA/proxy.py"
-chmod +x "$INSTALL_DATA/proxy.py"
-
-# Symlink launcher
+# Symlink proxy and launcher (edits to source propagate)
+ln -sf "$SCRIPT_DIR/proxy.py" "$INSTALL_DATA/proxy.py"
 ln -sf "$SCRIPT_DIR/occ" "$INSTALL_BIN/occ"
 chmod +x "$INSTALL_BIN/occ"
 
